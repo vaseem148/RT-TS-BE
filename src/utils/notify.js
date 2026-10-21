@@ -151,7 +151,7 @@ export const notify = {
         intro:
           'Your Renderways account is ready. You can now raise service tickets, track technicians in real time, and keep every repair in one place.',
         rows: [
-          { label: 'Email', value: user.email },
+          ...(user.email ? [{ label: 'Email', value: user.email }] : []),
           { label: 'Phone', value: user.phone },
         ],
         ctaText: 'Go to your portal',

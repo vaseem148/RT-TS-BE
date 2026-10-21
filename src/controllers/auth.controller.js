@@ -8,19 +8,37 @@ import { notify } from '../utils/notify.js';
 
 export const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address'),
+  // Leave it empty to sign up with just the mobile number.
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((value) => value || undefined)
+    .refine(
+      (value) => value === undefined || z.string().email().safeParse(value).success,
+      'Enter a valid email address'
+    ),
   phone: z
     .string()
     .trim()
-    .regex(/^[0-9+\-\s()]{8,18}$/, 'Enter a valid phone number'),
+    .regex(/^[0-9+\-\s()]{8,18}$/, 'Enter a valid phone number')
+    .refine((value) => value.replace(/\D/g, '').length >= 10, 'Enter a 10-digit mobile number'),
   password: z.string().min(6, 'Password must be at least 6 characters').max(72),
   company: z.string().trim().max(120).optional().default(''),
 });
 
-export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Enter a valid email address'),
-  password: z.string().min(1, 'Password is required'),
-});
+export const loginSchema = z
+  .object({
+    // An email address or a mobile number. Older app builds send `email`.
+    identifier: z.string().trim().optional(),
+    email: z.string().trim().optional(),
+    password: z.string().min(1, 'Password is required'),
+  })
+  .refine((body) => body.identifier || body.email, {
+    message: 'Enter your email or mobile number',
+    path: ['identifier'],
+  });
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
@@ -68,8 +86,12 @@ function authResponse(res, user, statusCode = 200) {
 export const register = asyncHandler(async (req, res) => {
   const { name, email, phone, password, company } = req.body;
 
-  if (await User.exists({ email })) {
+  if (email && (await User.exists({ email }))) {
     throw ApiError.conflict('An account with this email already exists. Try signing in.');
+  }
+  // Without an email the mobile number is how they sign in, so it must be theirs alone.
+  if (!email && (await User.findByPhone(phone).select('_id').limit(1)).length > 0) {
+    throw ApiError.conflict('An account with this mobile number already exists. Try signing in.');
   }
 
   // Role is deliberately not taken from the request body — public signups are
@@ -82,11 +104,24 @@ export const register = asyncHandler(async (req, res) => {
 
 // POST /api/auth/login
 export const login = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  const { password } = req.body;
+  const identifier = req.body.identifier || req.body.email;
 
-  const user = await User.findOne({ email }).select('+password');
-  if (!user || !(await user.comparePassword(password))) {
-    throw ApiError.unauthorized('Incorrect email or password');
+  // A mobile number can belong to more than one account (an email sign-up may
+  // share it), so try the password against each.
+  const candidates = identifier.includes('@')
+    ? await User.find({ email: identifier.toLowerCase() }).select('+password')
+    : await User.findByPhone(identifier).select('+password');
+
+  let user = null;
+  for (const candidate of candidates) {
+    if (await candidate.comparePassword(password)) {
+      user = candidate;
+      break;
+    }
+  }
+  if (!user) {
+    throw ApiError.unauthorized('Incorrect email / mobile number or password');
   }
   if (!user.isActive) {
     throw ApiError.forbidden('This account has been deactivated. Contact support.');

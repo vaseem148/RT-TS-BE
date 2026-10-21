@@ -36,6 +36,26 @@ async function connectWithFallback() {
   return 'embedded';
 }
 
+/**
+ * Email became optional (sign-up with just a mobile number). The original
+ * unique `email_1` index treats a missing email as a value, so it would allow
+ * only one such account; the schema now declares a partial index instead and
+ * this drops the old one. Safe to run on every start.
+ */
+async function migrateUserIndexes() {
+  const { User } = await import('./models/User.js');
+  try {
+    const indexes = await User.collection.indexes().catch(() => []);
+    if (indexes.some((index) => index.name === 'email_1')) {
+      await User.collection.dropIndex('email_1');
+      console.log('🔧  Dropped the old users.email_1 index — email is optional now');
+    }
+    await User.createIndexes();
+  } catch (error) {
+    console.error('⚠️   Could not update the users indexes:', error.message);
+  }
+}
+
 /** Populates the demo catalogue the first time an empty database is used. */
 async function seedIfEmpty() {
   const { User } = await import('./models/User.js');
@@ -48,6 +68,7 @@ async function seedIfEmpty() {
 
 const start = async () => {
   const mode = await connectWithFallback();
+  await migrateUserIndexes();
 
   if (mode === 'embedded') await seedIfEmpty();
 
