@@ -15,6 +15,8 @@ import ticketRoutes from './routes/ticket.routes.js';
 import userRoutes from './routes/user.routes.js';
 import contactRoutes from './routes/contact.routes.js';
 import statsRoutes from './routes/stats.routes.js';
+import deviceRoutes from './routes/device.routes.js';
+import orderRoutes from './routes/order.routes.js';
 import { serviceRouter, productRouter } from './routes/catalog.routes.js';
 
 const app = express();
@@ -94,6 +96,8 @@ app.use('/api/services', publicCache, serviceRouter);
 app.use('/api/products', publicCache, productRouter);
 app.use('/api/contact', contactRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/devices', deviceRoutes);
+app.use('/api/orders', orderRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

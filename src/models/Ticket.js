@@ -88,6 +88,8 @@ const ticketSchema = new mongoose.Schema(
     status: { type: String, enum: TICKET_STATUSES, default: 'open', index: true },
     serviceMode: { type: String, enum: SERVICE_MODES, default: 'onsite' },
 
+    /** The customer's saved device this ticket is for, when they picked one. */
+    deviceRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Device', index: true },
     device: {
       type: { type: String, trim: true, default: '' },
       brand: { type: String, trim: true, default: '' },

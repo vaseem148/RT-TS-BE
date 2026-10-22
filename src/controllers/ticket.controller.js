@@ -9,6 +9,7 @@ import {
   SLA_HOURS,
 } from '../models/Ticket.js';
 import { User } from '../models/User.js';
+import { Device } from '../models/Device.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { filesToAttachments } from '../middleware/upload.js';
@@ -49,6 +50,8 @@ export const createTicketSchema = z.object({
   preferredSlot: z.coerce.date().optional(),
   /** Staff can raise a ticket on behalf of a customer. */
   customerId: z.string().optional(),
+  /** One of the customer's saved devices; its details fill `device`. */
+  deviceId: z.string().optional(),
 });
 
 export const updateTicketSchema = z.object({
@@ -156,7 +159,7 @@ async function refreshTechnicianLoad(technicianId) {
 
 // POST /api/tickets
 export const createTicket = asyncHandler(async (req, res) => {
-  const { customerId, ...data } = req.body;
+  const { customerId, deviceId, ...data } = req.body;
 
   let customer = req.user;
   if (customerId && req.user.role === 'admin') {
@@ -173,8 +176,26 @@ export const createTicket = asyncHandler(async (req, res) => {
     location.pincode = location.pincode || customer.address.pincode;
   }
 
+  // A saved device fills in the device details and links the ticket to its history.
+  let deviceRef;
+  if (deviceId) {
+    const saved = mongoose.isValidObjectId(deviceId)
+      ? await Device.findOne({ _id: deviceId, customer: customer._id })
+      : null;
+    if (!saved) throw ApiError.badRequest('That device is not in your devices');
+    deviceRef = saved._id;
+    data.device = {
+      ...data.device,
+      type: saved.type,
+      brand: saved.brand,
+      model: saved.model || saved.name,
+      serialNumber: saved.serialNumber,
+    };
+  }
+
   const ticket = await Ticket.create({
     ...data,
+    deviceRef,
     location,
     customer: customer._id,
     attachments: filesToAttachments(req.files, req.user._id),

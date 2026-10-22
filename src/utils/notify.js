@@ -162,6 +162,66 @@ export const notify = {
     );
   },
 
+  orderPlaced(order, customer) {
+    const money = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
+    const lines = order.items.map((item) => `${item.qty} × ${item.name}`).join('\n');
+    detach(() =>
+      dispatch(customer, {
+        subject: `Order ${order.orderNumber} placed`,
+        title: `Thanks for your order, ${customer.name.split(' ')[0]}!`,
+        intro: 'We will call you to confirm a delivery time. Pay on delivery by UPI, card or cash.',
+        rows: [
+          { label: 'Order', value: order.orderNumber },
+          ...order.items.map((item) => ({ label: `${item.qty} ×`, value: item.name })),
+          { label: 'To pay', value: money(order.total) },
+        ],
+        ctaText: 'View your order',
+        ctaUrl: `${env.clientUrl}/portal/orders/${order._id}`,
+        whatsappText: `*Order ${order.orderNumber} placed* 🛒\n\n${lines}\n\nTo pay on delivery: ${money(order.total)}\n\nWe will call you to confirm delivery. Track it: ${env.clientUrl}/portal/orders/${order._id}`,
+      })
+    );
+    detach(() =>
+      dispatch(
+        { email: env.company.email, phone: env.company.phone, notificationPrefs: {} },
+        {
+          subject: `New shop order ${order.orderNumber}`,
+          title: 'New shop order',
+          intro: `${customer.name} (${customer.phone}) placed an order.`,
+          rows: [
+            ...order.items.map((item) => ({ label: `${item.qty} ×`, value: item.name })),
+            { label: 'Total', value: money(order.total) },
+            { label: 'Installation', value: order.installation ? 'Yes' : 'No' },
+            { label: 'Exchange', value: order.exchange?.wanted ? order.exchange.note || 'Yes' : 'No' },
+          ],
+          ctaText: 'Open orders',
+          ctaUrl: `${env.clientUrl}/admin/orders/${order._id}`,
+          whatsappText: `*New shop order ${order.orderNumber}*\n\n👤 ${customer.name} · ${customer.phone}\n${lines}\n💰 ${money(order.total)} (pay on delivery)`,
+        }
+      )
+    );
+  },
+
+  orderStatus(order, customer) {
+    const label = {
+      confirmed: 'confirmed — we will deliver it soon',
+      out_for_delivery: 'out for delivery',
+      delivered: 'delivered',
+      cancelled: 'cancelled',
+    }[order.status];
+    if (!label) return;
+    detach(() =>
+      dispatch(customer, {
+        subject: `Order ${order.orderNumber} ${order.status.replace(/_/g, ' ')}`,
+        title: `Your order is ${label}`,
+        intro: `Order ${order.orderNumber}`,
+        rows: order.items.map((item) => ({ label: `${item.qty} ×`, value: item.name })),
+        ctaText: 'View your order',
+        ctaUrl: `${env.clientUrl}/portal/orders/${order._id}`,
+        whatsappText: `*Renderways order ${order.orderNumber}*\n\nYour order is ${label}.\n\n${env.clientUrl}/portal/orders/${order._id}`,
+      })
+    );
+  },
+
   contactEnquiry(enquiry) {
     detach(() =>
       dispatch(
