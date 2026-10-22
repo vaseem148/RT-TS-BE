@@ -36,6 +36,10 @@ export const env = {
     apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
   },
 
+  // Opencall (RTPL's internal system) reads customers and tickets with this
+  // key instead of a user account — see middleware/service-key.js.
+  serviceApiKey: process.env.SERVICE_API_KEY || '',
+
   company: {
     name: process.env.COMPANY_NAME || 'Renderways Technology',
     email: process.env.COMPANY_EMAIL || 'support@renderways.in',
