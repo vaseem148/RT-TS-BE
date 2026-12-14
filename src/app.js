@@ -32,9 +32,12 @@ app.use(
   })
 );
 
-const allowedOrigins = new Set([env.clientUrl, 'http://localhost:3000', 'http://127.0.0.1:3000']);
+// The website and the Android app both run on www.renderways.in, so the site is
+// always allowed: a CLIENT_URL left on an old domain must not cut them off.
+const SITE_ORIGINS = ['https://www.renderways.in', 'https://renderways.in'];
+const allowedOrigins = new Set([env.clientUrl, ...SITE_ORIGINS, 'http://localhost:3000', 'http://127.0.0.1:3000']);
 // Next.js hops to another port when 3000 is taken, so any localhost origin is
-// accepted in development. Production stays locked to CLIENT_URL.
+// accepted in development. Production stays locked to CLIENT_URL and the site.
 const isLocalhost = (origin) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 
 app.use(
