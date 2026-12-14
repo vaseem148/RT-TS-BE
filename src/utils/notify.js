@@ -20,7 +20,9 @@ const STATUS_LABEL = {
  * preferences. Runs detached: callers do not await delivery.
  */
 async function dispatch(user, { subject, whatsappText, ...emailContent }) {
-  if (!user) return;
+  // Erased accounts keep only a placeholder phone number, so they get nothing —
+  // checked on the number too, for callers that don't load deletedAt.
+  if (!user || user.deletedAt || String(user.phone).startsWith('deleted-')) return;
   const jobs = [];
 
   if (user.notificationPrefs?.email !== false && user.email) {
@@ -149,7 +151,7 @@ export const notify = {
         subject: 'Welcome to Renderways Technology',
         title: `Welcome aboard, ${user.name.split(' ')[0]}! 🎉`,
         intro:
-          'Your Renderways account is ready. You can now raise service tickets, track technicians in real time, and keep every repair in one place.',
+          'Your Renderways account is ready. You can now raise service tickets, follow them as they progress, and keep every repair in one place.',
         rows: [
           ...(user.email ? [{ label: 'Email', value: user.email }] : []),
           { label: 'Phone', value: user.phone },

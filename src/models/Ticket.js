@@ -125,6 +125,8 @@ const ticketSchema = new mongoose.Schema(
     rating: {
       stars: { type: Number, min: 1, max: 5 },
       feedback: { type: String, trim: true, maxlength: 1000, default: '' },
+      /** The customer agreed to show this review on the website. */
+      showOnWebsite: { type: Boolean, default: false },
       ratedAt: { type: Date },
     },
   },

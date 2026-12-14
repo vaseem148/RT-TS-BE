@@ -61,6 +61,9 @@ function wrapHtml({ title, intro, rows = [], ctaText, ctaUrl, outro }) {
 </body></html>`;
 }
 
+/** "priya@example.com" → "p***@example.com", so logs never hold a full address. */
+const maskEmail = (address) => String(address).replace(/^(.)[^@]*/, '$1***');
+
 /**
  * Sends an email. Never throws — notification failures must not break the
  * request that triggered them.
@@ -70,7 +73,8 @@ export async function sendEmail({ to, subject, text, ...content }) {
   const tx = getTransporter();
 
   if (!tx) {
-    console.log(`\n📧 [email:console-mode] → ${to}\n   Subject: ${subject}\n   ${text || content.intro}\n`);
+    // Recipient only: subjects and bodies can carry names, phone numbers and addresses.
+    console.log(`📧 Email not sent (SMTP not configured) → ${maskEmail(to)}`);
     return { delivered: false, mode: 'console' };
   }
 
@@ -78,7 +82,9 @@ export async function sendEmail({ to, subject, text, ...content }) {
     await tx.sendMail({ from: env.smtp.from, to, subject, text: text || content.intro, html });
     return { delivered: true, mode: 'smtp' };
   } catch (error) {
-    console.error(`📧 Email to ${to} failed:`, error.message);
+    // SMTP replies often quote the rejected address, so it is masked there too.
+    const reason = String(error.message).split(to).join(maskEmail(to));
+    console.error(`📧 Email to ${maskEmail(to)} failed:`, reason);
     return { delivered: false, mode: 'error', error: error.message };
   }
 }

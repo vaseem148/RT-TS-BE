@@ -9,10 +9,12 @@ import {
   getMe,
   updateProfile,
   changePassword,
+  deleteAccount,
   registerSchema,
   loginSchema,
   updateProfileSchema,
   changePasswordSchema,
+  deleteAccountSchema,
 } from '../controllers/auth.controller.js';
 
 const router = Router();
@@ -31,6 +33,7 @@ router.post('/logout', logout);
 
 router.get('/me', protect, getMe);
 router.patch('/me', protect, validate(updateProfileSchema), updateProfile);
+router.delete('/me', authLimiter, protect, validate(deleteAccountSchema), deleteAccount);
 router.post('/change-password', protect, validate(changePasswordSchema), changePassword);
 
 export default router;

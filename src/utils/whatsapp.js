@@ -10,6 +10,9 @@ function normalisePhone(raw) {
   return digits;
 }
 
+/** "919876543210" → "***3210", so logs never hold a full number. */
+const maskPhone = (phone) => `***${phone.slice(-4)}`;
+
 /**
  * Sends a WhatsApp text message via the Meta Cloud API.
  * Falls back to logging when WHATSAPP_TOKEN is not configured, and never
@@ -20,7 +23,7 @@ export async function sendWhatsApp({ to, message }) {
   if (!phone) return { delivered: false, mode: 'skipped', reason: 'no phone number' };
 
   if (!env.whatsapp.token || !env.whatsapp.phoneNumberId) {
-    console.log(`\n💬 [whatsapp:console-mode] → +${phone}\n   ${message}\n`);
+    console.log(`💬 WhatsApp not sent (Cloud API not configured) → ${maskPhone(phone)}`);
     return { delivered: false, mode: 'console' };
   }
 
@@ -43,12 +46,12 @@ export async function sendWhatsApp({ to, message }) {
 
     if (!res.ok) {
       const body = await res.text();
-      console.error(`💬 WhatsApp to +${phone} failed (${res.status}):`, body.slice(0, 300));
+      console.error(`💬 WhatsApp to ${maskPhone(phone)} failed (${res.status}):`, body.slice(0, 300));
       return { delivered: false, mode: 'error' };
     }
     return { delivered: true, mode: 'cloud-api' };
   } catch (error) {
-    console.error(`💬 WhatsApp to +${phone} failed:`, error.message);
+    console.error(`💬 WhatsApp to ${maskPhone(phone)} failed:`, error.message);
     return { delivered: false, mode: 'error', error: error.message };
   }
 }

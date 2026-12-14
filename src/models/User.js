@@ -38,6 +38,13 @@ const userSchema = new mongoose.Schema(
 
     isActive: { type: Boolean, default: true },
     lastLoginAt: { type: Date },
+    /**
+     * Set when erasing the account starts. With no deletedAt yet, the erase
+     * stopped part-way and is finished automatically (see account-erase.js).
+     */
+    erasureRequestedAt: { type: Date },
+    /** Set when the account is erased: its personal details are gone and it can never sign in again. */
+    deletedAt: { type: Date },
 
     notificationPrefs: {
       email: { type: Boolean, default: true },
@@ -67,13 +74,21 @@ userSchema.index(
 );
 
 /**
- * Accounts whose phone number ends in the same 10 digits, however it was typed
- * (+91 98765 43210, 098765-43210, 9876543210 …).
+ * A pattern for phone numbers that end in the same 10 digits, however they
+ * were typed (+91 98765 43210, 098765-43210, 9876543210 …); null when the
+ * number has fewer digits.
  */
-userSchema.statics.findByPhone = function findByPhone(phone) {
+export function samePhonePattern(phone) {
   const digits = String(phone).replace(/\D/g, '').slice(-10);
-  if (digits.length < 10) return this.find({ _id: { $in: [] } });
-  return this.find({ phone: { $regex: `${digits.split('').join('\\D*')}\\D*$` } });
+  if (digits.length < 10) return null;
+  return `${digits.split('').join('\\D*')}\\D*$`;
+}
+
+/** Accounts whose phone number ends in the same 10 digits. Erased accounts never match. */
+userSchema.statics.findByPhone = function findByPhone(phone) {
+  const pattern = samePhonePattern(phone);
+  if (!pattern) return this.find({ _id: { $in: [] } });
+  return this.find({ phone: { $regex: pattern }, deletedAt: null });
 };
 
 userSchema.pre('save', async function hashPassword(next) {

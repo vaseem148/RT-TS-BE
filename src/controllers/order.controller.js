@@ -62,7 +62,7 @@ async function findVisible(id, user) {
 }
 
 /** Give the units back to stock when an order is cancelled. */
-async function restock(order) {
+export async function restock(order) {
   await Promise.all(
     order.items
       .filter((item) => item.fromStock)

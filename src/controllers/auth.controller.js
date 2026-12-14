@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { signToken } from '../utils/jwt.js';
 import { notify } from '../utils/notify.js';
+import { eraseAccount } from '../services/account-erase.js';
 
 export const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
@@ -67,6 +68,10 @@ export const updateProfileSchema = z.object({
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(6, 'New password must be at least 6 characters').max(72),
+});
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Password is required'),
 });
 
 function authResponse(res, user, statusCode = 200) {
@@ -199,4 +204,31 @@ export const changePassword = asyncHandler(async (req, res) => {
   await user.save();
 
   res.json({ success: true, message: 'Password updated' });
+});
+
+// DELETE /api/auth/me   (customer) — erases their own account
+export const deleteAccount = asyncHandler(async (req, res) => {
+  if (req.user.role !== 'customer') {
+    throw ApiError.forbidden("Staff accounts can't be deleted here. Please ask an admin.");
+  }
+
+  // 400 like change-password, not 401: the session is fine, and the web client
+  // treats any 401 as a dead session and signs out.
+  const user = await User.findById(req.user._id).select('+password');
+  if (!(await user.comparePassword(req.body.password))) {
+    throw ApiError.badRequest('Password is incorrect');
+  }
+
+  const { pending } = await eraseAccount(user, {
+    by: user._id,
+    inProgressMessage:
+      'You have a repair or order in progress. You can delete your account once it is finished, or contact us at support@renderways.in.',
+  });
+
+  // Pending: the account is already closed and the rest finishes on its own,
+  // so the customer is signed out either way.
+  res.clearCookie('token').json({
+    success: true,
+    message: pending ? 'Your account is closed and will be deleted shortly' : 'Your account has been deleted',
+  });
 });

@@ -164,7 +164,12 @@ const invokedDirectly = process.argv[1]?.replace(/\\/g, '/').endsWith('/seed/see
 if (invokedDirectly) {
   seedDatabase().catch(async (error) => {
     if (/ECONNREFUSED|ServerSelection/i.test(error.message)) {
-      console.error(`\n❌  Cannot reach MongoDB at ${process.env.MONGO_URI}\n`);
+      // Host and database only: the URI can hold a user name and password.
+      const target = String(process.env.MONGO_URI || '')
+        .replace(/^[^:]+:\/\//, '')
+        .replace(/^.*@/s, '')
+        .replace(/\?.*$/s, '');
+      console.error(`\n❌  Cannot reach MongoDB at ${target}\n`);
       console.error('    No MongoDB installed? Just run the API instead — it seeds itself:\n');
       console.error('        npm run dev:local\n');
     } else {

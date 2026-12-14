@@ -3,6 +3,7 @@ import { User, ROLES } from '../models/User.js';
 import { Ticket } from '../models/Ticket.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { eraseAccount } from '../services/account-erase.js';
 
 export const createUserSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -36,7 +37,8 @@ export const updateUserSchema = z.object({
 export const listUsers = asyncHandler(async (req, res) => {
   const { role, search, isActive, page = 1, limit = 20, sort = '-createdAt' } = req.query;
 
-  const filter = {};
+  // Erased accounts are not listed anywhere.
+  const filter = { deletedAt: null };
   if (role) filter.role = { $in: String(role).split(',') };
   if (isActive !== undefined) filter.isActive = isActive === 'true';
   if (search) {
@@ -75,7 +77,7 @@ export const listTechnicians = asyncHandler(async (_req, res) => {
 
 // GET /api/users/:id   (admin)
 export const getUser = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.params.id);
+  const user = await User.findOne({ _id: req.params.id, deletedAt: null });
   if (!user) throw ApiError.notFound('User not found');
 
   const ticketFilter = user.role === 'technician' ? { assignedTo: user._id } : { customer: user._id };
@@ -111,8 +113,11 @@ export const createUser = asyncHandler(async (req, res) => {
 
 // PATCH /api/users/:id   (admin)
 export const updateUser = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.params.id).select('+password');
+  const user = await User.findOne({ _id: req.params.id, deletedAt: null }).select('+password');
   if (!user) throw ApiError.notFound('User not found');
+  if (user.erasureRequestedAt) {
+    throw ApiError.conflict('This customer asked for their account to be deleted, so it can no longer be changed');
+  }
 
   if (String(user._id) === String(req.user._id)) {
     if (req.body.role && req.body.role !== user.role) {
@@ -136,12 +141,34 @@ export const deactivateUser = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('You cannot deactivate your own account');
   }
 
-  const user = await User.findByIdAndUpdate(
-    req.params.id,
+  const user = await User.findOneAndUpdate(
+    { _id: req.params.id, deletedAt: null },
     { isActive: false },
     { new: true }
   );
   if (!user) throw ApiError.notFound('User not found');
 
   res.json({ success: true, message: `${user.name} has been deactivated`, user: user.toJSON() });
+});
+
+// DELETE /api/users/:id/erase   (admin) — deletion requests that come by email or phone
+export const eraseUser = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ _id: req.params.id, deletedAt: null });
+  if (!user) throw ApiError.notFound('User not found');
+  if (user.role !== 'customer') {
+    throw ApiError.badRequest('Only customer accounts can be deleted permanently');
+  }
+
+  const { pending } = await eraseAccount(user, {
+    by: req.user._id,
+    inProgressMessage: 'This customer has a repair or order in progress. Close or cancel it first.',
+  });
+
+  res.json({
+    success: true,
+    pending,
+    message: pending
+      ? 'Deletion started. It finishes automatically; until then the customer shows as "Deletion pending".'
+      : 'Customer deleted permanently',
+  });
 });

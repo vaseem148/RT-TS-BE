@@ -96,6 +96,12 @@ export const commentSchema = z.object({
 export const rateSchema = z.object({
   stars: z.coerce.number().int().min(1, 'Pick between 1 and 5 stars').max(5),
   feedback: z.string().trim().max(1000).optional().default(''),
+  /** Opt-in to show the review on the website. Strict, since z.coerce reads "false" as true. */
+  showOnWebsite: z.boolean().optional().default(false),
+});
+
+export const reviewVisibilitySchema = z.object({
+  showOnWebsite: z.boolean(),
 });
 
 /* ------------------------------------------------------------------ *
@@ -163,7 +169,8 @@ export const createTicket = asyncHandler(async (req, res) => {
 
   let customer = req.user;
   if (customerId && req.user.role === 'admin') {
-    customer = await User.findById(customerId);
+    // Never on an account that is erased or being erased.
+    customer = await User.findOne({ _id: customerId, role: 'customer', deletedAt: null, erasureRequestedAt: null });
     if (!customer) throw ApiError.notFound('Customer not found');
   }
 
@@ -487,7 +494,7 @@ export const addAttachments = asyncHandler(async (req, res) => {
 
 // POST /api/tickets/:id/rate   (customer only)
 export const rateTicket = asyncHandler(async (req, res) => {
-  const { stars, feedback } = req.body;
+  const { stars, feedback, showOnWebsite } = req.body;
 
   const ticket = await Ticket.findById(req.params.id);
   if (!ticket) throw ApiError.notFound('Ticket not found');
@@ -501,8 +508,25 @@ export const rateTicket = asyncHandler(async (req, res) => {
     throw ApiError.badRequest('You have already rated this ticket');
   }
 
-  ticket.rating = { stars, feedback, ratedAt: new Date() };
+  ticket.rating = { stars, feedback, showOnWebsite, ratedAt: new Date() };
   ticket.log('rated', req.user._id, { note: `${stars}★` });
+  await ticket.save();
+
+  await ticket.populate(POPULATE);
+  res.json({ success: true, ticket: stripInternal(ticket, req.user) });
+});
+
+// PATCH /api/tickets/:id/rating   (customer only) — show or hide their review on the website.
+// Taking consent back has to be as easy as giving it.
+export const setReviewVisibility = asyncHandler(async (req, res) => {
+  const ticket = await Ticket.findById(req.params.id);
+  if (!ticket) throw ApiError.notFound('Ticket not found');
+  if (String(ticket.customer) !== String(req.user._id)) {
+    throw ApiError.forbidden('Only the ticket owner can change this review');
+  }
+  if (!ticket.rating?.stars) throw ApiError.badRequest('This ticket has not been rated yet');
+
+  ticket.rating.showOnWebsite = req.body.showOnWebsite;
   await ticket.save();
 
   await ticket.populate(POPULATE);
@@ -532,16 +556,20 @@ export const getTicketOptions = asyncHandler(async (_req, res) => {
   });
 });
 
-// GET /api/tickets/track/:ticketNumber — public, lightweight status lookup
+// GET /api/tickets/track/:ticketNumber — public, lightweight status lookup.
+// Ticket numbers are sequential and easy to guess, so this never returns the
+// subject or who the technician is — only whether one is assigned.
 export const trackTicket = asyncHandler(async (req, res) => {
   const ticketNumber = String(req.params.ticketNumber || '').trim().toUpperCase();
 
   const ticket = await Ticket.findOne({ ticketNumber })
-    .populate('assignedTo', 'name')
-    .select('ticketNumber subject status priority category createdAt slaDueAt resolvedAt assignedTo')
+    .select('ticketNumber status priority category createdAt slaDueAt resolvedAt assignedTo')
     .lean();
 
   if (!ticket) throw ApiError.notFound('No ticket found with that number');
 
-  res.json({ success: true, ticket: withDerived(ticket) });
+  // Shaped like a technician so app builds that show assignedTo.name still
+  // work, but it says only that someone is assigned.
+  const assignedTo = ticket.assignedTo ? { name: 'Assigned' } : null;
+  res.json({ success: true, ticket: withDerived({ ...ticket, assignedTo }) });
 });

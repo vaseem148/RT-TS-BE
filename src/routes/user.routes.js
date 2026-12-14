@@ -8,6 +8,7 @@ import {
   createUser,
   updateUser,
   deactivateUser,
+  eraseUser,
   createUserSchema,
   updateUserSchema,
 } from '../controllers/user.controller.js';
@@ -25,5 +26,7 @@ router
   .get(isAdmin, getUser)
   .patch(isAdmin, validate(updateUserSchema), updateUser)
   .delete(isAdmin, deactivateUser);
+
+router.delete('/:id/erase', isAdmin, eraseUser);
 
 export default router;

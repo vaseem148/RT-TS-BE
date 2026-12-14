@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { protect, isAdmin, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { upload } from '../middleware/upload.js';
@@ -12,6 +13,7 @@ import {
   addComment,
   addAttachments,
   rateTicket,
+  setReviewVisibility,
   deleteTicket,
   getTicketOptions,
   trackTicket,
@@ -21,6 +23,7 @@ import {
   assignSchema,
   commentSchema,
   rateSchema,
+  reviewVisibilitySchema,
 } from '../controllers/ticket.controller.js';
 
 const router = Router();
@@ -44,8 +47,17 @@ function parseJsonFields(...fields) {
   };
 }
 
+// Ticket numbers are sequential, so public look-ups are kept to a trickle per IP.
+const trackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many attempts. Please try again in 15 minutes.' },
+});
+
 // Public
-router.get('/track/:ticketNumber', trackTicket);
+router.get('/track/:ticketNumber', trackLimiter, trackTicket);
 router.get('/meta/options', getTicketOptions);
 
 router.use(protect);
@@ -73,5 +85,6 @@ router.post('/:id/comments', upload.array('attachments', 5), validate(commentSch
 router.post('/:id/attachments', upload.array('attachments', 5), addAttachments);
 
 router.post('/:id/rate', authorize('customer'), validate(rateSchema), rateTicket);
+router.patch('/:id/rating', authorize('customer'), validate(reviewVisibilitySchema), setReviewVisibility);
 
 export default router;

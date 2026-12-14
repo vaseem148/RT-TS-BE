@@ -8,6 +8,13 @@ const OPEN_STATUSES = ['open', 'assigned', 'in_progress', 'awaiting_customer'];
 
 const countsByKey = (rows) => Object.fromEntries(rows.map((r) => [r._id, r.count]));
 
+/** "Priya Sharma" → "Priya S.": reviews on the website never carry a full name. */
+const shortName = (name) => {
+  const [first, ...rest] = String(name || '').trim().split(/\s+/);
+  const last = rest.pop();
+  return last ? `${first} ${[...last][0].toUpperCase()}.` : first;
+};
+
 // GET /api/stats/dashboard   (admin)
 export const adminDashboard = asyncHandler(async (_req, res) => {
   const now = new Date();
@@ -119,7 +126,7 @@ export const adminDashboard = asyncHandler(async (_req, res) => {
 
     Contact.countDocuments({ status: 'new' }),
 
-    User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
+    User.aggregate([{ $match: { deletedAt: null } }, { $group: { _id: '$role', count: { $sum: 1 } } }]),
 
     Product.countDocuments({ isActive: true, inStock: true, stockCount: { $lte: 3 } }),
   ]);
@@ -210,7 +217,7 @@ export const publicStats = asyncHandler(async (_req, res) => {
   const [tickets, resolved, customers, ratingAgg] = await Promise.all([
     Ticket.countDocuments(),
     Ticket.countDocuments({ status: { $in: ['resolved', 'closed'] } }),
-    User.countDocuments({ role: 'customer' }),
+    User.countDocuments({ role: 'customer', deletedAt: null }),
     Ticket.aggregate([
       { $match: { 'rating.stars': { $gte: 1 } } },
       { $group: { _id: null, avg: { $avg: '$rating.stars' } } },
@@ -233,15 +240,31 @@ export const publicStats = asyncHandler(async (_req, res) => {
   });
 });
 
-// GET /api/stats/testimonials — real 4★+ feedback from resolved tickets
+// GET /api/stats/testimonials — real 4★+ feedback the customer chose to show on the website
 export const publicTestimonials = asyncHandler(async (_req, res) => {
-  const testimonials = await Ticket.find({ 'rating.stars': { $gte: 4 }, 'rating.feedback': { $ne: '' } })
-    .populate('customer', 'name company avatar')
+  const tickets = await Ticket.find({
+    'rating.stars': { $gte: 4 },
+    'rating.feedback': { $ne: '' },
+    'rating.showOnWebsite': true,
+    // A ticket reopened or cancelled after it was rated leaves the website.
+    status: { $in: ['resolved', 'closed'] },
+  })
+    // Accounts erased or being erased don't match, so they come back as null
+    // and are dropped below.
+    .populate({ path: 'customer', select: 'name', match: { deletedAt: null, erasureRequestedAt: null } })
     .populate('assignedTo', 'name')
     .select('rating category customer assignedTo createdAt')
     .sort('-rating.ratedAt')
     .limit(9)
     .lean();
+
+  // First name and last initial only — no company or photo.
+  const testimonials = tickets
+    .filter((ticket) => ticket.customer)
+    .map((ticket) => ({
+      ...ticket,
+      customer: { ...ticket.customer, name: shortName(ticket.customer.name) },
+    }));
 
   res.json({ success: true, testimonials });
 });

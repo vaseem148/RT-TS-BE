@@ -2,11 +2,25 @@ import app from './app.js';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { startLocalMongo } from './config/local-mongo.js';
+import { finishPendingErasures } from './services/account-erase.js';
 
 /** Set by `npm run dev:local` to skip straight to the embedded database. */
 const forceLocal = process.env.USE_LOCAL_DB === 'true';
 
 let localMongo = null;
+
+/**
+ * Where MONGO_URI points, as "host/database". The URI can hold a user name and
+ * password, so only this goes to the logs. Everything up to the last "@" is
+ * dropped, which keeps out even a badly escaped password.
+ */
+const mongoTarget = env.mongoUri
+  .replace(/^[^:]+:\/\//, '')
+  .replace(/^.*@/s, '')
+  .replace(/\?.*$/s, '');
+
+/** Driver errors can quote the whole URI, so swap it for the safe label. */
+const withoutUri = (message) => String(message).split(env.mongoUri).join(mongoTarget);
 
 /**
  * Connects to MONGO_URI, and in development falls back to an embedded
@@ -20,12 +34,12 @@ async function connectWithFallback() {
       return 'configured';
     } catch (error) {
       if (env.isProd) {
-        console.error('❌  MongoDB connection failed:', error.message);
+        console.error('❌  MongoDB connection failed:', withoutUri(error.message));
         console.error('    Check MONGO_URI — refusing to start with a temporary database.');
         process.exit(1);
       }
-      console.warn(`\n⚠️   Could not reach ${env.mongoUri}`);
-      console.warn('    (' + error.message + ')');
+      console.warn(`\n⚠️   Could not reach ${mongoTarget}`);
+      console.warn('    (' + withoutUri(error.message) + ')');
       console.warn('    Falling back to an embedded MongoDB for local development.\n');
     }
   }
@@ -74,7 +88,7 @@ const start = async () => {
 
   const dbLabel =
     mode !== 'embedded'
-      ? env.mongoUri
+      ? mongoTarget
       : localMongo?.persisted
         ? 'embedded MongoDB (./.mongo-data)'
         : 'embedded MongoDB (temporary — not persisted)';
@@ -102,9 +116,18 @@ ${
 }`);
   });
 
+  // Account erases that stopped part-way are finished now and every hour.
+  const sweepErasures = () =>
+    finishPendingErasures().catch((error) => console.error('⚠️   Could not check pending account erases:', error.name));
+  sweepErasures();
+  setInterval(sweepErasures, 60 * 60 * 1000).unref();
+
   const shutdown = (signal) => async () => {
     console.log(`\n${signal} received — shutting down gracefully...`);
-    server.close();
+    // Requests already running (an account erase among them) get to finish,
+    // within Docker's 10-second stop timeout.
+    setTimeout(() => process.exit(0), 8000).unref();
+    await new Promise((resolve) => server.close(resolve));
     if (localMongo) await localMongo.stop().catch(() => {});
     process.exit(0);
   };

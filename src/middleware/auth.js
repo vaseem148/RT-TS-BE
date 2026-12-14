@@ -23,7 +23,7 @@ export const protect = asyncHandler(async (req, _res, next) => {
   }
 
   const user = await User.findById(payload.id);
-  if (!user) throw ApiError.unauthorized('This account no longer exists');
+  if (!user || user.deletedAt) throw ApiError.unauthorized('This account no longer exists');
   if (!user.isActive) throw ApiError.forbidden('This account has been deactivated');
 
   req.user = user;
@@ -37,7 +37,7 @@ export const optionalAuth = asyncHandler(async (req, _res, next) => {
     try {
       const payload = verifyToken(token);
       const user = await User.findById(payload.id);
-      if (user?.isActive) req.user = user;
+      if (user?.isActive && !user.deletedAt) req.user = user;
     } catch {
       /* ignore — treated as anonymous */
     }
